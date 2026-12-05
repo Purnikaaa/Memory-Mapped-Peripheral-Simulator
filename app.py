@@ -1,23 +1,35 @@
 
 import streamlit as st
 
+from registers import (
+    MemoryMappedRegisters,
+    DATA_REG,
+    STATUS_REG,
+    CONTROL_REG,
+    INTERRUPT_REG
+)
+from cpu import CPU
+from peripheral import KeyboardPeripheral
+from interrupts import InterruptController
+
+
 # -----------------------------------------
 # 1. PAGE CONFIGURATION
 # -----------------------------------------
 
 st.set_page_config(
-    page_title="Peripheral Interrupt Simulator",
+    page_title="NEXUS | Peripheral Simulator",
     page_icon="⌨️",
     layout="wide"
 )
 
+
 # -----------------------------------------
-# 2. CUSTOM DESIGN
+# 2. DARK FUTURISTIC THEME
 # -----------------------------------------
 
 st.markdown("""
 <style>
-
 .stApp {
     background-color: #0A0911;
     color: #F7EAF2;
@@ -25,7 +37,6 @@ st.markdown("""
 
 .block-container {
     padding-top: 2rem;
-    padding-bottom: 2rem;
 }
 
 h1, h2, h3, p, label {
@@ -33,7 +44,7 @@ h1, h2, h3, p, label {
 }
 
 [data-testid="stMetric"] {
-    background-color: #19131F;
+    background: #19131F;
     border: 1px solid #39283A;
     padding: 18px;
     border-radius: 12px;
@@ -44,97 +55,333 @@ h1, h2, h3, p, label {
 }
 
 .panel {
-    background-color: #19131F;
+    background: #19131F;
     border: 1px solid #39283A;
     border-radius: 12px;
-    padding: 20px;
-    margin-bottom: 15px;
+    padding: 18px;
+    margin-bottom: 12px;
 }
 
-.status {
+.panel h3 {
     color: #F06AAB;
-    font-weight: bold;
 }
 
+.stButton button {
+    background-color: #A83D70;
+    color: white;
+    border: none;
+    border-radius: 8px;
+}
+
+.stButton button:hover {
+    background-color: #F06AAB;
+    color: white;
+}
 </style>
 """, unsafe_allow_html=True)
 
+
 # -----------------------------------------
-# 3. DASHBOARD HEADER
+# 3. INITIALIZE SIMULATION
+# -----------------------------------------
+
+if "memory" not in st.session_state:
+
+    st.session_state.memory = MemoryMappedRegisters()
+    st.session_state.cpu = CPU(st.session_state.memory)
+    st.session_state.keyboard = KeyboardPeripheral()
+    st.session_state.interrupts = InterruptController()
+
+    st.session_state.memory.write(CONTROL_REG, 1)
+
+    st.session_state.events = []
+    st.session_state.cpu_status = "IDLE"
+    st.session_state.last_key = "NONE"
+    st.session_state.last_interrupt = "INACTIVE"
+    st.session_state.auto_index = 0
+
+
+memory = st.session_state.memory
+cpu = st.session_state.cpu
+keyboard = st.session_state.keyboard
+interrupts = st.session_state.interrupts
+
+
+# -----------------------------------------
+# 4. PROCESS KEYBOARD EVENT
+# -----------------------------------------
+
+def process_key(key):
+
+    data = keyboard.press_key(key)
+
+    if data is None:
+        return
+
+    memory.write(DATA_REG, data)
+    memory.write(STATUS_REG, 1)
+
+    st.session_state.last_key = key
+    st.session_state.cpu_status = "PROCESSING"
+
+    st.session_state.events.append(
+        f"Keyboard: Key '{key}' pressed | ASCII: {data}"
+    )
+
+    st.session_state.events.append(
+        f"DATA REGISTER updated: {data:#04x}"
+    )
+
+    interrupt_received = interrupts.request_interrupt("Keyboard")
+
+    if interrupt_received:
+
+        memory.write(INTERRUPT_REG, 1)
+
+        st.session_state.last_interrupt = "HANDLED"
+
+        st.session_state.events.append(
+            "Interrupt request received from Keyboard"
+        )
+
+        interrupts.handle_interrupt()
+
+        st.session_state.events.append(
+            "CPU handled the interrupt successfully"
+        )
+
+        memory.write(INTERRUPT_REG, 0)
+
+    else:
+
+        st.session_state.last_interrupt = "DISABLED"
+
+        st.session_state.events.append(
+            "Interrupt not generated: Interrupts disabled"
+        )
+
+    value = cpu.read_register(DATA_REG)
+
+    st.session_state.events.append(
+        f"CPU read DATA REGISTER: {value:#04x}"
+    )
+
+    st.session_state.cpu_status = "COMPLETED"
+
+    memory.write(STATUS_REG, 0)
+
+    st.session_state.events = st.session_state.events[-30:]
+
+
+# -----------------------------------------
+# 5. DASHBOARD HEADER
 # -----------------------------------------
 
 st.title("⌨️ NEXUS | PERIPHERAL SIM")
-st.caption("Memory-Mapped Peripheral Interrupt and Register Simulator")
+st.caption(
+    "Memory-Mapped Peripheral Interrupt and Register Simulator"
+)
 
 st.markdown("---")
 
+
 # -----------------------------------------
-# 4. SYSTEM STATUS
+# 6. SYSTEM OVERVIEW
 # -----------------------------------------
 
 st.subheader("System Overview")
 
-col1, col2, col3 = st.columns(3)
+col1, col2, col3, col4 = st.columns(4)
 
 with col1:
-    st.metric("CPU Status", "IDLE")
+    st.metric("CPU Status", st.session_state.cpu_status)
 
 with col2:
     st.metric("Peripheral", "CONNECTED")
 
 with col3:
-    st.metric("Interrupt", "INACTIVE")
+    st.metric("Interrupts", st.session_state.last_interrupt)
+
+with col4:
+    st.metric("Keys Processed", keyboard.event_count)
+
 
 # -----------------------------------------
-# 5. REGISTER DISPLAY
-# -----------------------------------------
-
-st.markdown("---")
-st.subheader("Memory-Mapped Registers")
-
-reg1, reg2 = st.columns(2)
-
-with reg1:
-    st.markdown("""
-    <div class="panel">
-        <h3>DATA REGISTER</h3>
-        <p>Address: 0x00</p>
-        <h2>EMPTY</h2>
-        <p>Stores data received from the keyboard.</p>
-    </div>
-    """, unsafe_allow_html=True)
-
-    st.markdown("""
-    <div class="panel">
-        <h3>CONTROL REGISTER</h3>
-        <p>Address: 0x08</p>
-        <h2>0x00</h2>
-        <p>Controls whether interrupts are enabled.</p>
-    </div>
-    """, unsafe_allow_html=True)
-
-with reg2:
-    st.markdown("""
-    <div class="panel">
-        <h3>STATUS REGISTER</h3>
-        <p>Address: 0x04</p>
-        <h2>NOT READY</h2>
-        <p>Indicates whether peripheral data is available.</p>
-    </div>
-    """, unsafe_allow_html=True)
-
-    st.markdown("""
-    <div class="panel">
-        <h3>INTERRUPT REGISTER</h3>
-        <p>Address: 0x0C</p>
-        <h2>0x00</h2>
-        <p>Stores pending interrupt information.</p>
-    </div>
-    """, unsafe_allow_html=True)
-
-# -----------------------------------------
-# 6. FOOTER
+# 7. SIMULATION CONTROLS
 # -----------------------------------------
 
 st.markdown("---")
-st.caption("NEXUS Hardware Simulation Centre | Python + Streamlit")
+st.subheader("Simulation Controls")
+
+left, right = st.columns(2)
+
+with left:
+
+    st.markdown("### Manual Mode")
+
+    with st.form("keyboard_form"):
+
+        key_input = st.text_input(
+            "Enter a keyboard character",
+            max_chars=1,
+            placeholder="Example: A"
+        )
+
+        manual_submit = st.form_submit_button(
+            "⌨️ Press Key",
+            use_container_width=True
+        )
+
+        if manual_submit:
+
+            if key_input:
+                process_key(key_input)
+            else:
+                st.warning("Please enter a character.")
+
+with right:
+
+    st.markdown("### Automatic Demo")
+
+    demo_keys = ["A", "B", "C", "D", "E"]
+
+    if st.button("▶ Run Next Demo Event", use_container_width=True):
+
+        key = demo_keys[st.session_state.auto_index]
+
+        process_key(key)
+
+        st.session_state.auto_index = (
+            st.session_state.auto_index + 1
+        ) % len(demo_keys)
+
+    st.caption("Each click generates the next keyboard event.")
+
+# Interrupt control
+
+interrupt_setting = st.checkbox(
+    "Enable Keyboard Interrupts",
+    value=interrupts.interrupt_enabled
+)
+
+if interrupt_setting != interrupts.interrupt_enabled:
+
+    if interrupt_setting:
+        interrupts.enable_interrupts()
+        memory.write(CONTROL_REG, 1)
+    else:
+        interrupts.disable_interrupts()
+        memory.write(CONTROL_REG, 0)
+
+
+# -----------------------------------------
+# 8. MEMORY-MAPPED REGISTERS
+# -----------------------------------------
+
+st.markdown("---")
+st.subheader("Memory-Mapped Register Bank")
+
+register_columns = st.columns(4)
+
+register_info = [
+    ("DATA REGISTER", DATA_REG, "Stores keyboard data"),
+    ("STATUS REGISTER", STATUS_REG, "Indicates data availability"),
+    ("CONTROL REGISTER", CONTROL_REG, "Controls interrupts"),
+    ("INTERRUPT REGISTER", INTERRUPT_REG, "Pending interrupt flag")
+]
+
+for column, (name, address, description) in zip(
+    register_columns, register_info
+):
+
+    value = memory.read(address)
+
+    with column:
+
+        st.markdown(
+            f"""
+            <div class="panel">
+                <h3>{name}</h3>
+                <p>Address: {address:#04x}</p>
+                <h2>{value:#04x}</h2>
+                <p>{description}</p>
+            </div>
+            """,
+            unsafe_allow_html=True
+        )
+
+
+# -----------------------------------------
+# 9. HARDWARE ARCHITECTURE
+# -----------------------------------------
+
+st.markdown("---")
+st.subheader("Hardware Communication Architecture")
+
+arch1, arch2, arch3 = st.columns(3)
+
+with arch1:
+    st.markdown("""
+    <div class="panel">
+        <h3>⌨️ KEYBOARD</h3>
+        <p>Generates input events</p>
+    </div>
+    """, unsafe_allow_html=True)
+
+with arch2:
+    st.markdown("""
+    <div class="panel">
+        <h3>▦ REGISTER BANK</h3>
+        <p>Stores and transfers data</p>
+    </div>
+    """, unsafe_allow_html=True)
+
+with arch3:
+    st.markdown("""
+    <div class="panel">
+        <h3>⚙️ CPU</h3>
+        <p>Reads and processes data</p>
+    </div>
+    """, unsafe_allow_html=True)
+
+st.caption(
+    "The interrupt controller sends an interrupt request "
+    "to notify the CPU when keyboard data is available."
+)
+
+
+# -----------------------------------------
+# 10. EVENT MONITOR
+# -----------------------------------------
+
+st.markdown("---")
+st.subheader("Live Event Monitor")
+
+if st.session_state.events:
+
+    for event in reversed(st.session_state.events):
+
+        st.markdown(
+            f"""
+            <div class="panel">
+                {event}
+            </div>
+            """,
+            unsafe_allow_html=True
+        )
+
+else:
+
+    st.info("No events yet. Press a key to begin simulation.")
+
+
+# -----------------------------------------
+# 11. FOOTER
+# -----------------------------------------
+
+st.markdown("---")
+
+st.caption(
+    "NEXUS Hardware Simulation Centre | "
+    "Python | Streamlit | Memory-Mapped I/O"
+)
