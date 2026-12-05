@@ -1,5 +1,7 @@
 
+import time
 import streamlit as st
+
 from visualization import create_architecture_figure
 
 from registers import (
@@ -9,6 +11,7 @@ from registers import (
     CONTROL_REG,
     INTERRUPT_REG
 )
+
 from cpu import CPU
 from peripheral import KeyboardPeripheral
 from interrupts import InterruptController
@@ -26,58 +29,72 @@ st.set_page_config(
 
 
 # -----------------------------------------
-# 2. DARK FUTURISTIC THEME
+# 2. THEME
 # -----------------------------------------
 
 st.markdown("""
 <style>
+
 .stApp {
-    background-color: #0A0911;
-    color: #F7EAF2;
+    background-color: #200012;
+    color: #E8D4DF;
 }
 
 .block-container {
-    padding-top: 2rem;
+    padding-top: 1.8rem;
+    padding-bottom: 2rem;
 }
 
 h1, h2, h3, p, label {
-    color: #F7EAF2;
+    color: #E8D4DF;
+}
+
+h1 {
+    color: #D49AB5;
 }
 
 [data-testid="stMetric"] {
-    background: #19131F;
-    border: 1px solid #39283A;
+    background: #31091F;
+    border: 1px solid #613047;
     padding: 18px;
     border-radius: 12px;
 }
 
 [data-testid="stMetricValue"] {
-    color: #F06AAB;
+    color: #D49AB5;
 }
 
 .panel {
-    background: #19131F;
-    border: 1px solid #39283A;
+    background: #31091F;
+    border: 1px solid #613047;
     border-radius: 12px;
-    padding: 18px;
+    padding: 16px;
     margin-bottom: 12px;
 }
 
 .panel h3 {
-    color: #F06AAB;
+    color: #D49AB5;
 }
 
-.stButton button {
-    background-color: #A83D70;
-    color: white;
-    border: none;
+.stButton button,
+.stFormSubmitButton button {
+    background-color: #713451;
+    color: #F5EAF0;
+    border: 1px solid #89516D;
     border-radius: 8px;
 }
 
-.stButton button:hover {
-    background-color: #F06AAB;
+.stButton button:hover,
+.stFormSubmitButton button:hover {
+    background-color: #8A4567;
     color: white;
+    border: 1px solid #B16D8D;
 }
+
+hr {
+    border-color: #613047;
+}
+
 </style>
 """, unsafe_allow_html=True)
 
@@ -89,17 +106,33 @@ h1, h2, h3, p, label {
 if "memory" not in st.session_state:
 
     st.session_state.memory = MemoryMappedRegisters()
-    st.session_state.cpu = CPU(st.session_state.memory)
+
+    st.session_state.cpu = CPU(
+        st.session_state.memory
+    )
+
     st.session_state.keyboard = KeyboardPeripheral()
+
     st.session_state.interrupts = InterruptController()
 
     st.session_state.memory.write(CONTROL_REG, 1)
 
     st.session_state.events = []
+
     st.session_state.cpu_status = "IDLE"
+
     st.session_state.last_key = "NONE"
+
     st.session_state.last_interrupt = "INACTIVE"
+
     st.session_state.auto_index = 0
+
+    st.session_state.active_until = 0
+
+
+if "interrupt_toggle" not in st.session_state:
+
+    st.session_state.interrupt_toggle = True
 
 
 memory = st.session_state.memory
@@ -120,9 +153,11 @@ def process_key(key):
         return
 
     memory.write(DATA_REG, data)
+
     memory.write(STATUS_REG, 1)
 
     st.session_state.last_key = key
+
     st.session_state.cpu_status = "PROCESSING"
 
     st.session_state.events.append(
@@ -133,7 +168,9 @@ def process_key(key):
         f"DATA REGISTER updated: {data:#04x}"
     )
 
-    interrupt_received = interrupts.request_interrupt("Keyboard")
+    interrupt_received = interrupts.request_interrupt(
+        "Keyboard"
+    )
 
     if interrupt_received:
 
@@ -171,7 +208,13 @@ def process_key(key):
 
     memory.write(STATUS_REG, 0)
 
-    st.session_state.events = st.session_state.events[-30:]
+    # Highlight components for one second
+    st.session_state.active_until = time.time() + 1.0
+
+    # Keep the latest 30 events
+    st.session_state.events = (
+        st.session_state.events[-30:]
+    )
 
 
 # -----------------------------------------
@@ -179,6 +222,7 @@ def process_key(key):
 # -----------------------------------------
 
 st.title("⌨️ NEXUS | PERIPHERAL SIM")
+
 st.caption(
     "Memory-Mapped Peripheral Interrupt and Register Simulator"
 )
@@ -195,28 +239,53 @@ st.subheader("System Overview")
 col1, col2, col3, col4 = st.columns(4)
 
 with col1:
-    st.metric("CPU Status", st.session_state.cpu_status)
+
+    st.metric(
+        "CPU Status",
+        st.session_state.cpu_status
+    )
 
 with col2:
-    st.metric("Peripheral", "CONNECTED")
+
+    st.metric(
+        "Peripheral",
+        "CONNECTED"
+    )
 
 with col3:
-    st.metric("Interrupts", st.session_state.last_interrupt)
+
+    st.metric(
+        "Interrupts",
+        st.session_state.last_interrupt
+    )
 
 with col4:
-    st.metric("Keys Processed", keyboard.event_count)
+
+    st.metric(
+        "Keys Processed",
+        keyboard.event_count
+    )
 
 
 # -----------------------------------------
-# 7. SIMULATION CONTROLS
+# 7. CONTROLS AND 3D ARCHITECTURE
 # -----------------------------------------
 
 st.markdown("---")
-st.subheader("Simulation Controls")
 
-left, right = st.columns(2)
+left, right = st.columns(
+    [0.9, 1.35],
+    gap="large"
+)
+
+
+# -----------------------------------------
+# LEFT: SIMULATION CONTROLS
+# -----------------------------------------
 
 with left:
+
+    st.subheader("Simulation Controls")
 
     st.markdown("### Manual Mode")
 
@@ -236,19 +305,29 @@ with left:
         if manual_submit:
 
             if key_input:
-                process_key(key_input)
-            else:
-                st.warning("Please enter a character.")
 
-with right:
+                process_key(key_input)
+
+            else:
+
+                st.warning(
+                    "Please enter a character."
+                )
+
+    st.markdown("---")
 
     st.markdown("### Automatic Demo")
 
     demo_keys = ["A", "B", "C", "D", "E"]
 
-    if st.button("▶ Run Next Demo Event", use_container_width=True):
+    if st.button(
+        "▶ Run Next Demo Event",
+        use_container_width=True
+    ):
 
-        key = demo_keys[st.session_state.auto_index]
+        key = demo_keys[
+            st.session_state.auto_index
+        ]
 
         process_key(key)
 
@@ -256,23 +335,107 @@ with right:
             st.session_state.auto_index + 1
         ) % len(demo_keys)
 
-    st.caption("Each click generates the next keyboard event.")
+    st.caption(
+        "Each click generates the next keyboard event."
+    )
 
-# Interrupt control
+    st.markdown("---")
 
-interrupt_setting = st.checkbox(
-    "Enable Keyboard Interrupts",
-    value=interrupts.interrupt_enabled
-)
+    st.markdown("### Interrupt Control")
 
-if interrupt_setting != interrupts.interrupt_enabled:
+    interrupt_setting = st.checkbox(
+        "Enable Keyboard Interrupts",
+        key="interrupt_toggle"
+    )
 
-    if interrupt_setting:
-        interrupts.enable_interrupts()
-        memory.write(CONTROL_REG, 1)
-    else:
-        interrupts.disable_interrupts()
-        memory.write(CONTROL_REG, 0)
+    if interrupt_setting != interrupts.interrupt_enabled:
+
+        if interrupt_setting:
+
+            interrupts.enable_interrupts()
+
+            memory.write(CONTROL_REG, 1)
+
+        else:
+
+            interrupts.disable_interrupts()
+
+            memory.write(CONTROL_REG, 0)
+
+
+# -----------------------------------------
+# RIGHT: 3D HARDWARE ARCHITECTURE
+# -----------------------------------------
+
+@st.fragment(run_every="200ms")
+def display_architecture():
+
+    with right:
+
+        st.subheader("3D Hardware Architecture")
+
+        st.caption(
+            "Live representation of communication between "
+            "the keyboard, registers, CPU and interrupt controller."
+        )
+
+        active_components = []
+
+        if time.time() < st.session_state.active_until:
+
+            active_components = [
+                "KEYBOARD",
+                "REGISTER BANK",
+                "CPU"
+            ]
+
+            if st.session_state.last_interrupt == "HANDLED":
+
+                active_components.append("INTERRUPT")
+
+        architecture_fig = create_architecture_figure(
+            active_components
+        )
+
+        st.plotly_chart(
+            architecture_fig,
+            use_container_width=True,
+            config={
+                "displayModeBar": True
+            },
+            key="hardware_architecture"
+        )
+
+        st.markdown("**COMPONENT COLOUR GUIDE**")
+
+        legend1, legend2 = st.columns(2)
+
+        with legend1:
+
+            st.markdown("⌨️ Keyboard — Dusty Rose")
+
+            st.markdown("▦ Register Bank — Mauve")
+
+        with legend2:
+
+            st.markdown("⚙️ CPU — Rose Purple")
+
+            st.markdown("⚡ Interrupt — Light Rose")
+
+        if not active_components:
+
+            st.caption(
+                "Waiting for the next keyboard event..."
+            )
+
+        else:
+
+            st.caption(
+                "Keyboard event being processed..."
+            )
+
+
+display_architecture()
 
 
 # -----------------------------------------
@@ -280,19 +443,37 @@ if interrupt_setting != interrupts.interrupt_enabled:
 # -----------------------------------------
 
 st.markdown("---")
+
 st.subheader("Memory-Mapped Register Bank")
 
 register_columns = st.columns(4)
 
 register_info = [
-    ("DATA REGISTER", DATA_REG, "Stores keyboard data"),
-    ("STATUS REGISTER", STATUS_REG, "Indicates data availability"),
-    ("CONTROL REGISTER", CONTROL_REG, "Controls interrupts"),
-    ("INTERRUPT REGISTER", INTERRUPT_REG, "Pending interrupt flag")
+    (
+        "DATA REGISTER",
+        DATA_REG,
+        "Stores keyboard data"
+    ),
+    (
+        "STATUS REGISTER",
+        STATUS_REG,
+        "Indicates data availability"
+    ),
+    (
+        "CONTROL REGISTER",
+        CONTROL_REG,
+        "Controls interrupts"
+    ),
+    (
+        "INTERRUPT REGISTER",
+        INTERRUPT_REG,
+        "Pending interrupt flag"
+    )
 ]
 
 for column, (name, address, description) in zip(
-    register_columns, register_info
+    register_columns,
+    register_info
 ):
 
     value = memory.read(address)
@@ -313,36 +494,18 @@ for column, (name, address, description) in zip(
 
 
 # -----------------------------------------
-# 9. 3D HARDWARE ARCHITECTURE
+# 9. LIVE EVENT MONITOR
 # -----------------------------------------
 
 st.markdown("---")
-st.subheader("3D Hardware Architecture")
 
-st.caption(
-    "Interactive 3D representation of communication between "
-    "the keyboard, register bank, CPU and interrupt controller."
-)
-
-architecture_fig = create_architecture_figure()
-
-st.plotly_chart(
-    architecture_fig,
-    use_container_width=True,
-    config={"displayModeBar": True}
-)
-
-
-# -----------------------------------------
-# 10. EVENT MONITOR
-# -----------------------------------------
-
-st.markdown("---")
 st.subheader("Live Event Monitor")
 
 if st.session_state.events:
 
-    for event in reversed(st.session_state.events):
+    for event in reversed(
+        st.session_state.events
+    ):
 
         st.markdown(
             f"""
@@ -355,16 +518,18 @@ if st.session_state.events:
 
 else:
 
-    st.info("No events yet. Press a key to begin simulation.")
+    st.info(
+        "No events yet. Press a key to begin simulation."
+    )
 
 
 # -----------------------------------------
-# 11. FOOTER
+# 10. FOOTER
 # -----------------------------------------
 
 st.markdown("---")
 
 st.caption(
     "NEXUS Hardware Simulation Centre | "
-    "Python | Streamlit | Memory-Mapped I/O"
+    "Python | Streamlit | Plotly | Memory-Mapped I/O"
 )
