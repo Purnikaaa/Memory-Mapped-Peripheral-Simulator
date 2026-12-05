@@ -1,5 +1,6 @@
 
 import streamlit as st
+from visualization import create_architecture_figure
 
 from registers import (
     MemoryMappedRegisters,
@@ -312,41 +313,23 @@ for column, (name, address, description) in zip(
 
 
 # -----------------------------------------
-# 9. HARDWARE ARCHITECTURE
+# 9. 3D HARDWARE ARCHITECTURE
 # -----------------------------------------
 
 st.markdown("---")
-st.subheader("Hardware Communication Architecture")
-
-arch1, arch2, arch3 = st.columns(3)
-
-with arch1:
-    st.markdown("""
-    <div class="panel">
-        <h3>⌨️ KEYBOARD</h3>
-        <p>Generates input events</p>
-    </div>
-    """, unsafe_allow_html=True)
-
-with arch2:
-    st.markdown("""
-    <div class="panel">
-        <h3>▦ REGISTER BANK</h3>
-        <p>Stores and transfers data</p>
-    </div>
-    """, unsafe_allow_html=True)
-
-with arch3:
-    st.markdown("""
-    <div class="panel">
-        <h3>⚙️ CPU</h3>
-        <p>Reads and processes data</p>
-    </div>
-    """, unsafe_allow_html=True)
+st.subheader("3D Hardware Architecture")
 
 st.caption(
-    "The interrupt controller sends an interrupt request "
-    "to notify the CPU when keyboard data is available."
+    "Interactive 3D representation of communication between "
+    "the keyboard, register bank, CPU and interrupt controller."
+)
+
+architecture_fig = create_architecture_figure()
+
+st.plotly_chart(
+    architecture_fig,
+    use_container_width=True,
+    config={"displayModeBar": True}
 )
 
 
