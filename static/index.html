@@ -1,0 +1,320 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>BusLab MMIO | Memory-Mapped Peripheral & Interrupt Simulator</title>
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='6' fill='%23146c4c'/><text x='16' y='21' font-size='13' font-family='monospace' font-weight='bold' text-anchor='middle' fill='%23ffffff'>IO</text></svg>" />
+  <link rel="stylesheet" href="/static/css/styles.css?v=3" />
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "/static/vendor/three/three.module.js",
+        "three/addons/": "/static/vendor/three/addons/"
+      }
+    }
+  </script>
+</head>
+<body>
+  <div class="app-shell">
+    <!-- TOOLBAR HEADER -->
+    <header class="topbar">
+      <div class="brand">
+        <div class="brand-mark">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <rect x="6" y="6" width="12" height="12" rx="2"/><path d="M9 2v4M15 2v4M9 18v4M15 18v4M2 9h4M2 15h4M18 9h4M18 15h4"/>
+          </svg>
+        </div>
+        <div class="brand-title">
+          <h1>BusLab MMIO <span class="rev-tag">REV 2.4</span></h1>
+          <div class="brand-sub">Memory-Mapped Peripheral Register & NVIC Interrupt Simulator</div>
+        </div>
+      </div>
+
+      <div class="kpi-strip">
+        <div class="kpi-pill"><span class="kpi-label">CYC</span><span class="kpi-val emerald" id="kpi-cycle">0</span></div>
+        <div class="kpi-pill"><span class="kpi-label">STATE</span><span class="kpi-val accent" id="kpi-cpu-state">IDLE</span></div>
+        <div class="kpi-pill"><span class="kpi-label">NEST</span><span class="kpi-val" id="kpi-nest">0</span></div>
+        <div class="kpi-pill"><span class="kpi-label">IRQs</span><span class="kpi-val" id="kpi-irqs">0</span></div>
+        <div class="kpi-pill"><span class="kpi-label">EFF</span><span class="kpi-val emerald" id="kpi-eff">100.0%</span></div>
+      </div>
+
+      <div class="top-actions">
+        <div class="segmented" title="CPU I/O Mode">
+          <button id="mode-irq" class="active">IRQ Mode</button>
+          <button id="mode-poll">Polling</button>
+        </div>
+        <select id="sel-wait-states" class="select-mini" title="APB Bus Wait-States">
+          <option value="0">0 WS</option>
+          <option value="1">1 WS</option>
+          <option value="2">2 WS</option>
+          <option value="3">3 WS</option>
+        </select>
+        <button id="btn-step-toggle" class="btn btn-toggle">Step: OFF</button>
+        <button id="btn-step-clock" class="btn btn-emerald">Clock Step</button>
+        <button id="btn-reset" class="btn">Reset</button>
+      </div>
+    </header>
+
+    <!-- MAIN WORKSPACE -->
+    <main class="workspace">
+      <!-- 3D HARDWARE STAGE -->
+      <section class="stage-panel">
+        <canvas id="canvas3d"></canvas>
+        <div id="tooltip3d" class="tooltip3d"></div>
+
+        <div class="hud hud-top-left">
+          <div class="pipeline-bar">
+            <div class="pipe-step" data-stage="T1_PERIPHERAL_LATCH">T1 LATCH</div>
+            <div class="pipe-step" data-stage="T2_IRQ_ASSERT">T2 IRQ / POLL</div>
+            <div class="pipe-step" data-stage="T3_CPU_IRQ_ACK">T3 INTA ACK</div>
+            <div class="pipe-step" data-stage="T4_MMIO_READ">T4 MMIO RD</div>
+            <div class="pipe-step" data-stage="T5_EOI_CLEAR">T5 EOI / IRET</div>
+          </div>
+          <div class="stage-banner">
+            <span id="stage-label">System idle — click a 3D switch on J1 or inject an event</span>
+            <span class="bus-tag" id="stage-bus">ADDR: 0x00 | DATA: 0x00 | IDLE</span>
+          </div>
+        </div>
+
+        <div class="hud hud-top-right hud-interactive">
+          <div class="cam-bar">
+            <button class="cam-btn active" data-cam="iso">ISO</button>
+            <button class="cam-btn" data-cam="top">TOP</button>
+            <button class="cam-btn" data-cam="cpu">U1 CPU</button>
+            <button class="cam-btn" data-cam="regs">U2 REGS</button>
+            <button class="cam-btn" data-cam="kbd">J1 KBD</button>
+            <button class="cam-btn" id="btn-orbit">ORBIT</button>
+          </div>
+          <button class="btn btn-sm btn-toggle" id="btn-live-kbd">Physical Keyboard: OFF</button>
+        </div>
+
+        <div class="hud hud-bottom-left">
+          <div class="legend-card">
+            <div class="legend-item"><span class="dot dot-addr"></span>ADDR[7:0]</div>
+            <div class="legend-item"><span class="dot dot-data"></span>DATA[7:0]</div>
+            <div class="legend-item"><span class="dot dot-ctrl"></span>CTRL/EOI</div>
+            <div class="legend-item"><span class="dot dot-irq"></span>IRQ/INTA#</div>
+            <div class="legend-item" style="color: var(--text-primary);" id="selected-node-hud">Select IC to inspect</div>
+          </div>
+        </div>
+
+        <div class="hud hud-bottom-right hud-interactive">
+          <input id="quick-char-input" class="quick-input" maxlength="8" placeholder="ASCII (A)" />
+          <button id="btn-send-key" class="btn btn-primary btn-sm">Inject Key</button>
+          <button id="btn-fire-timer" class="btn btn-sm">Timer IRQ0</button>
+          <button id="btn-fire-uart" class="btn btn-sm">UART "OK"</button>
+        </div>
+      </section>
+
+      <!-- RIGHT PRECISION INSPECTOR -->
+      <aside class="inspector-panel">
+        <nav class="tab-bar">
+          <button class="tab-btn active" data-tab="controls">CPU & ISR</button>
+          <button class="tab-btn" data-tab="registers">Registers</button>
+          <button class="tab-btn" data-tab="analyzer">Logic Analyzer</button>
+          <button class="tab-btn" data-tab="arch">Block Diagram</button>
+          <button class="tab-btn" data-tab="tests">Bench & Tests</button>
+        </nav>
+
+        <div class="tab-content">
+          <!-- TAB 1: CPU, FIRMWARE DISASSEMBLY & CONTROLS -->
+          <div class="tab-pane active" id="tab-controls">
+            <div class="card">
+              <div class="card-header">
+                <span class="card-title">CPU Core & Interrupt Call Stack</span>
+                <span class="card-sub" id="cpu-vec-badge">VEC: NONE</span>
+              </div>
+              <div class="cpu-grid">
+                <div class="mini-stat"><span>PC</span><strong id="cpu-pc">0x1000</strong></div>
+                <div class="mini-stat"><span>SP</span><strong id="cpu-sp">0xfffc</strong></div>
+                <div class="mini-stat"><span>R0</span><strong id="cpu-r0">0x00</strong></div>
+                <div class="mini-stat"><span>PSR</span><strong id="cpu-psr">0x01</strong></div>
+              </div>
+              <div style="margin-top:8px;">
+                <div style="font-size:9.5px;color:var(--text-muted);font-family:var(--font-mono);margin-bottom:4px;">ACTIVE CALL STACK (NESTING)</div>
+                <div class="stack-list" id="call-stack-list"></div>
+              </div>
+            </div>
+
+            <div class="card">
+              <div class="card-header">
+                <span class="card-title">Firmware / ISR Disassembly</span>
+                <span class="card-sub">Live PC Cursor</span>
+              </div>
+              <div class="disasm-box" id="disasm-box"></div>
+            </div>
+
+            <div class="card">
+              <div class="card-header">
+                <span class="card-title">Peripheral Matrix & Controls</span>
+                <span class="card-sub" id="last-key-badge">LAST: NONE</span>
+              </div>
+              <div class="keypad-grid" id="keypad-grid"></div>
+              <div style="margin-top:8px;display:flex;justify-content:space-between;font-size:10px;color:var(--text-secondary);">
+                <span>Keyboard 16-Byte RX FIFO</span>
+                <span id="fifo-stats">0 / 16 (Overruns: 0)</span>
+              </div>
+              <div class="fifo-strip" id="fifo-strip"></div>
+              <div class="switch-grid" style="margin-top:8px;">
+                <label class="switch-row"><span>Global IE</span><input type="checkbox" class="toggle" id="sw-global-irq" checked /></label>
+                <label class="switch-row"><span>KBD Online</span><input type="checkbox" class="toggle" id="sw-kbd-conn" checked /></label>
+                <label class="switch-row"><span>IRQ0 Timer</span><input type="checkbox" class="toggle" id="sw-irq0" checked /></label>
+                <label class="switch-row"><span>IRQ1 KBD</span><input type="checkbox" class="toggle" id="sw-irq1" checked /></label>
+                <label class="switch-row"><span>IRQ2 UART</span><input type="checkbox" class="toggle" id="sw-irq2" checked /></label>
+                <label class="switch-row"><span>KBD->UART Echo</span><input type="checkbox" class="toggle" id="sw-echo-uart" /></label>
+              </div>
+            </div>
+
+            <div class="card">
+              <div class="card-header">
+                <span class="card-title">Verification Scenarios</span>
+                <span class="card-sub">Deterministic Presets</span>
+              </div>
+              <div class="scenario-grid">
+                <button class="scenario-btn" data-scenario="single_key"><strong>TC-01 Single Key</strong><span>Vector 0x21 T1-T5 flow</span></button>
+                <button class="scenario-btn" data-scenario="masked_irq"><strong>TC-02 Masked IRQ</strong><span>IE=0 suppresses IRQ1</span></button>
+                <button class="scenario-btn" data-scenario="polling_vs_interrupt"><strong>TC-03 Poll vs IRQ</strong><span>Compare bus overhead</span></button>
+                <button class="scenario-btn" data-scenario="priority_arbitration"><strong>TC-04 Priority Arb</strong><span>Timer > KBD > UART</span></button>
+                <button class="scenario-btn" data-scenario="fifo_overrun"><strong>TC-05 FIFO Overrun</strong><span>18 burst keys overflow</span></button>
+                <button class="scenario-btn" data-scenario="nested_preemption"><strong>TC-06 Nest Preempt</strong><span>IRQ0 preempts IRQ2</span></button>
+              </div>
+            </div>
+          </div>
+
+          <!-- TAB 2: REGISTER MAP -->
+          <div class="tab-pane" id="tab-registers">
+            <div class="card">
+              <div class="card-header">
+                <span class="card-title">Direct CPU MMIO Transaction</span>
+                <span class="card-sub">0x00 - 0x3C</span>
+              </div>
+              <div style="display:flex;gap:6px;align-items:center;">
+                <select id="mmio-addr-select" class="quick-input" style="flex:1;">
+                  <option value="0">0x00 KBD_DATA_REG</option>
+                  <option value="4">0x04 KBD_STATUS_REG</option>
+                  <option value="8">0x08 KBD_CONTROL_REG</option>
+                  <option value="12">0x0C KBD_IRQ_REG</option>
+                  <option value="16">0x10 TMR_COUNT_REG</option>
+                  <option value="24">0x18 TMR_CONTROL_REG</option>
+                  <option value="32">0x20 UART_DATA_REG</option>
+                  <option value="52">0x34 INTC_IER</option>
+                </select>
+                <input id="mmio-val-input" class="quick-input" style="width:68px;" value="0x41" />
+                <button id="btn-mmio-write" class="btn btn-primary btn-sm">WR</button>
+                <button id="btn-mmio-read" class="btn btn-sm">RD</button>
+              </div>
+            </div>
+            <div id="register-list"></div>
+          </div>
+
+          <!-- TAB 3: LOGIC ANALYZER -->
+          <div class="tab-pane" id="tab-analyzer">
+            <div class="card">
+              <div class="card-header">
+                <span class="card-title">Timing Waveform Diagram</span>
+                <a href="/api/export/csv" class="btn btn-sm" style="text-decoration:none;">Export CSV</a>
+              </div>
+              <canvas id="waveform-canvas" class="analyzer-canvas"></canvas>
+            </div>
+            <div class="card">
+              <div class="card-header">
+                <span class="card-title">Bus Transaction Log</span>
+                <span class="card-sub" id="bus-counts">R:0 / W:0</span>
+              </div>
+              <div class="log-list" id="bus-log-list"></div>
+            </div>
+            <div class="card">
+              <div class="card-header">
+                <span class="card-title">Event Trace</span>
+                <span class="card-sub">Cycle-Ordered</span>
+              </div>
+              <div class="log-list" id="event-log-list"></div>
+            </div>
+          </div>
+
+          <!-- TAB 4: LIVE ARCHITECTURE BLOCK DIAGRAM -->
+          <div class="tab-pane" id="tab-arch">
+            <div class="card">
+              <div class="card-header">
+                <span class="card-title">Live SoC Block Architecture</span>
+                <span class="card-sub">Synchronized Bus Signals</span>
+              </div>
+              <svg class="arch-svg" viewBox="0 0 540 370">
+                <!-- Wires -->
+                <path id="w-kbd-reg" class="arch-wire" d="M 145 75 L 220 75 L 220 155" />
+                <path id="w-tmr-reg" class="arch-wire" d="M 145 185 L 200 185" />
+                <path id="w-uart-reg" class="arch-wire" d="M 145 295 L 220 295 L 220 225" />
+
+                <path id="w-kbd-intc" class="arch-wire" d="M 145 60 L 340 60" />
+                <path id="w-tmr-intc" class="arch-wire" d="M 145 170 L 290 170 L 290 80 L 340 80" />
+                <path id="w-uart-intc" class="arch-wire" d="M 145 280 L 310 280 L 310 95 L 340 95" />
+
+                <path id="w-intc-cpu" class="arch-wire" d="M 415 110 L 415 165" />
+                <path id="w-cpu-reg-addr" class="arch-wire" d="M 355 190 L 305 190" />
+                <path id="w-cpu-reg-data" class="arch-wire" d="M 305 210 L 355 210" />
+
+                <!-- Blocks -->
+                <rect id="b-KEYBOARD" class="arch-box" x="20" y="40" width="125" height="65" rx="6" />
+                <text x="82" y="66" text-anchor="middle" fill="#e8f0ec" font-family="monospace" font-size="11" font-weight="700">KEYBOARD (J1)</text>
+                <text x="82" y="84" text-anchor="middle" fill="#8ea398" font-family="monospace" font-size="9">16B FIFO | IRQ1</text>
+
+                <rect id="b-TIMER" class="arch-box" x="20" y="152" width="125" height="65" rx="6" />
+                <text x="82" y="178" text-anchor="middle" fill="#e8f0ec" font-family="monospace" font-size="11" font-weight="700">TIMER PIT (Y1)</text>
+                <text x="82" y="196" text-anchor="middle" fill="#8ea398" font-family="monospace" font-size="9">AUTO-RLD | IRQ0</text>
+
+                <rect id="b-UART" class="arch-box" x="20" y="264" width="125" height="65" rx="6" />
+                <text x="82" y="290" text-anchor="middle" fill="#e8f0ec" font-family="monospace" font-size="11" font-weight="700">UART 16550 (J2)</text>
+                <text x="82" y="308" text-anchor="middle" fill="#8ea398" font-family="monospace" font-size="9">115200 | IRQ2</text>
+
+                <rect id="b-REGISTER_BANK" class="arch-box" x="200" y="155" width="105" height="75" rx="6" />
+                <text x="252" y="182" text-anchor="middle" fill="#22c58b" font-family="monospace" font-size="10.5" font-weight="700">MMIO REGFILE</text>
+                <text x="252" y="200" text-anchor="middle" fill="#8ea398" font-family="monospace" font-size="9">0x00 - 0x3C</text>
+                <text x="252" y="216" text-anchor="middle" fill="#8ea398" font-family="monospace" font-size="9">16 x 8-bit</text>
+
+                <rect id="b-INTC" class="arch-box" x="340" y="45" width="160" height="65" rx="6" />
+                <text x="420" y="71" text-anchor="middle" fill="#f43f5e" font-family="monospace" font-size="11" font-weight="700">NVIC / INTC (U3)</text>
+                <text x="420" y="89" text-anchor="middle" fill="#8ea398" font-family="monospace" font-size="9">PRIO: IRQ0 > 1 > 2</text>
+
+                <rect id="b-CPU" class="arch-box" x="355" y="165" width="145" height="90" rx="6" />
+                <text x="427" y="193" text-anchor="middle" fill="#ff9a3c" font-family="monospace" font-size="11" font-weight="700">CPU CORE (U1)</text>
+                <text x="427" y="212" text-anchor="middle" fill="#8ea398" font-family="monospace" font-size="9" id="svg-cpu-regs">PC:0x1000 R0:0x00</text>
+                <text x="427" y="230" text-anchor="middle" fill="#8ea398" font-family="monospace" font-size="9" id="svg-cpu-state">STATE: IDLE</text>
+
+                <text x="330" y="184" text-anchor="middle" fill="#22c58b" font-family="monospace" font-size="8.5">ADDR</text>
+                <text x="330" y="224" text-anchor="middle" fill="#e87a14" font-family="monospace" font-size="8.5">DATA</text>
+                <text x="445" y="142" text-anchor="middle" fill="#f43f5e" font-family="monospace" font-size="8.5">IRQ / INTA#</text>
+              </svg>
+            </div>
+          </div>
+
+          <!-- TAB 5: BENCHMARK & VERIFICATION -->
+          <div class="tab-pane" id="tab-tests">
+            <div class="card">
+              <div class="card-header">
+                <span class="card-title">I/O & Wait-State Sensitivity Benchmark</span>
+                <button id="btn-run-bench" class="btn btn-sm btn-emerald">Run Benchmark</button>
+              </div>
+              <canvas id="bench-canvas" class="bench-canvas"></canvas>
+              <div id="bench-summary" style="font-size:10.5px;color:var(--text-secondary);margin-top:6px;"></div>
+            </div>
+
+            <div class="card">
+              <div class="card-header">
+                <span class="card-title">Automated Verification (TC-01..TC-10)</span>
+                <div style="display:flex;gap:5px;">
+                  <button id="btn-run-tests" class="btn btn-sm btn-primary">Run All Tests</button>
+                  <a href="/api/export" class="btn btn-sm" style="text-decoration:none;">JSON Report</a>
+                </div>
+              </div>
+              <div id="test-results-list"></div>
+            </div>
+          </div>
+        </div>
+      </aside>
+    </main>
+  </div>
+
+  <script type="module" src="/static/js/app.js?v=3"></script>
+</body>
+</html>
