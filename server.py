@@ -19,7 +19,7 @@ BASE_DIR = Path(__file__).resolve().parent
 STATIC_DIR = BASE_DIR / "static"
 
 app = FastAPI(
-    title="BusLab MMIO | Memory-Mapped Peripheral & Interrupt Simulator",
+    title="Computer Architecture | Activity",
     version="2.4.0",
 )
 

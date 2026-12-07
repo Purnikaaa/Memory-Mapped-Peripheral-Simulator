@@ -163,7 +163,7 @@ function createPCBSilkscreenTexture(maxAnisotropy = 8) {
 
   ctx.fillStyle = 'rgba(232, 244, 237, 0.75)';
   ctx.font = '700 24px "JetBrains Mono", monospace';
-  ctx.fillText('BUSLAB MMIO-EVAL-BOARD // REV 2.4 // APB PERIPHERAL ARCHITECTURE', 80, h - 52);
+  ctx.fillText('COMPUTER ARCHITECTURE // MMIO PERIPHERAL SYSTEM', 80, h - 52);
 
   const tex = new THREE.CanvasTexture(canvas);
   tex.colorSpace = THREE.SRGBColorSpace;
